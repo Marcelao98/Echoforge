@@ -124,10 +124,17 @@ sequenceDiagram
 - O app cria **dois nós** no PipeWire: uma captura (o microfone escolhido) e uma **fonte** `Audio/Source` chamada
   "Echoforge", que é o que o Discord enxerga como microfone. Existe enquanto o app está aberto.
 - 48 kHz, mono, bloco de 128 amostras (2,7 ms). O atraso vem quase todo do Signalsmith (o bloco dele, hoje
-  "Agilidade", 30–120 ms, padrão 60). A meta de 60 ms exige o bloco dele perto de 40 ms: medir a qualidade na Fase 0.
+  "Agilidade", 30–120 ms, padrão 60). A meta de 60 ms exige o bloco dele perto de 40 ms: a qualidade nesse bloco o Marcelo decide ouvindo (M0).
 - **Retorno** (se ouvir no fone): terceiro nó opcional, desligado por padrão.
 - Comunicação entre threads: fila sem trava (`rtrb`) pros valores e atômicos pros medidores. A thread de áudio
   nunca espera a tela.
+- **Regras que saíram do M0** ([M0-PROVAS.md](M0-PROVAS.md)):
+  - a captura aponta pro microfone **pelo nome** (`target.object`) e o Echoforge tem prioridade baixa
+    (`priority.session`), pra nunca virar o microfone padrão nem se ligar em si mesmo (laço);
+  - a fila entre captura e fonte nunca passa de ~2 blocos: o excesso é descartado, senão o atraso cresce enquanto
+    ninguém ouve o Echoforge (735 ms medidos sem isso);
+  - a fonte entrega o tamanho que o PipeWire pede no ciclo (`requested`, recurso `v0_3_49` do crate).
+- **Medido no M0:** 49 ms de ponta a ponta com o Signalsmith em bloco de 40 ms, 69 ms com 60 ms; CPU ~1%.
 
 ### 3.4 Gravar e exportar (RF1, RF2)
 
@@ -188,7 +195,7 @@ falha se os gerados estiverem desatualizados. Parâmetro novo = uma linha no JSO
 
 | # | Decisão | Por quê | Alternativas descartadas |
 |---|---|---|---|
-| D1 | Tauri 2 + React/TS | Leve, Rust nativo pro motor, mesmo stack do KOFStation | Electron (150 MB, no Linux ainda precisaria de cabo virtual); app só em Rust com egui (tela mais pobre) |
+| D1 | Tauri 2 + React/TS | Leve, Rust nativo pro motor, janela e bandeja prontas. O KOFStation descartou o Tauri porque o WebKitGTK não tem WebRTC nem `SharedArrayBuffer`; aqui a tela não toca áudio nenhum, então isso não pesa. Consequência: **nada de áudio dentro da tela** (nem o "me ouvir") | Electron (150 MB, no Linux ainda precisaria de cabo virtual); Rust + Chromium em modo app como o KOFStation (precisa de navegador instalado, sem ganho aqui); app só em Rust com egui (tela mais pobre) |
 | D2 | Motor de som em Rust, fora do webview | WebKitGTK não tem `setSinkId` e tem Web Audio fraco; tempo real exige thread própria | Manter Web Audio no webview |
 | D3 | Nó PipeWire próprio ("Echoforge") | Aparece e some com o app, sem `pactl` nem configuração | Null-sink + remap via `pactl` (sobra no sistema se o app cair) |
 | D4 | Mesma cadeia ao vivo e offline | O som exportado = o som ao vivo; os testes valem pros dois | Exportar por ffmpeg com filtros |
@@ -201,8 +208,7 @@ falha se os gerados estiverem desatualizados. Parâmetro novo = uma linha no JSO
 
 | Risco | Probabilidade | Como se descobre cedo | Plano B |
 |---|---|---|---|
-| Atraso do Signalsmith acima de 80 ms com qualidade boa | média | Fase 0, medição | Outro pitch shifter só pro ao vivo (PSOLA), mantendo o Signalsmith no offline |
-| Crate `signalsmith-stretch` não expõe formantes | média | Fase 0, ler a API | Ampliar a ligação com o C++ (cabeçalho único, pequeno) |
-| Portal de atalhos ausente no ambiente do Marcelo | baixa (GNOME 48+ e KDE têm) | Fase 0, perguntar a versão | evdev com permissão de grupo |
-| Convolução das salas pesada | baixa | medição de CPU na Fase 1 | Reverb algorítmico (FDN) no lugar da convolução |
+| Signalsmith soar mal no bloco de 40 ms (o atraso já foi medido: 49 ms) | média | M0, ouvido do Marcelo | Outro pitch shifter só pro ao vivo (PSOLA; o LynVC é referência se a licença deixar), mantendo o Signalsmith no gravado |
+| Portal de atalhos ausente no ambiente do Marcelo | baixa (GNOME 48+ e KDE têm) | M0, prova 3 no PC | evdev com permissão de grupo |
+| Convolução das salas pesada | baixa | medição de CPU no M1 | Reverb algorítmico (FDN) no lugar da convolução |
 | Som do Rust diferente do Echoforge 1 | média | testes de equivalência + ouvido | Ajustar as vozes; o ouvido do Marcelo decide |

@@ -1,0 +1,8 @@
+[package]
+name = "stretch"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+hound = "3.5.1"
+signalsmith-stretch = "0.1.3"
