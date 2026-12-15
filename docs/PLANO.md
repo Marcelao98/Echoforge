@@ -2,126 +2,95 @@
 
 > **A voz dos seus NPCs, a um botão de distância.**
 
-Escrito em 15/12/2026, revisto no mesmo dia. Substitui o Echoforge 1 (o site com a mesa de som), que continua no ar
-até o 2 sair.
+Escrito em 15/12/2026. Substitui o Echoforge 1 (o site com a mesa de som), que continua no ar até o 2 sair.
+Como o sistema é dividido e por quê: [ARQUITETURA.md](ARQUITETURA.md).
 
-## Primeiro pro Marcelo, depois pros outros
+## Visão
 
-A versão 1 é **pra mesa do Marcelo, no Linux dele (Fedora)**. Ela tem que ser boa o bastante pra ele usar toda
-sessão. O Windows e os outros mestres vêm depois, com o mesmo motor, quando a versão dele estiver redonda. Nada de
-beta com dez mestres: quem testa é ele e a mesa dele.
+**Pra quem:** primeiro o Marcelo e a mesa dele, no Fedora. Windows e outros mestres depois, com o mesmo motor,
+quando a versão dele estiver redonda.
 
 **A regra de tudo:** uma funcionalidade só entra se ajuda o mestre a dar voz a um NPC **mais rápido, no meio da
 sessão**. Se precisar explicar, está difícil demais.
 
-**Promessas (valem desde já):** grátis, sem conta, sem anúncio, sem "versão pro"; funciona sem internet; a voz não
-sai do computador; sem IA dentro do app; português primeiro.
+**Promessas:** grátis, sem conta, sem anúncio, sem "versão pro"; funciona sem internet; a voz não sai do computador;
+sem IA dentro do app; português primeiro.
 
-## Os momentos de uso
+## Stack (resumo)
 
-1. **Preparar a sessão:** criar os NPCs da campanha respondendo perguntas, montar as cenas.
-2. **Durante a sessão:** trocar de voz por atalho com o Discord em primeiro plano; segurar pra falar como o dragão.
-3. **Depois:** exportar e importar pacotes de vozes.
+Tauri 2 · tela em React + TypeScript + Vite · motor de som em Rust (`forja-dsp`, puro) · PipeWire nativo (o app
+**é** o microfone "Echoforge") · Signalsmith Stretch (tom e timbre) · RNNoise (ruído) · Opus/Ogg (áudio do WhatsApp) ·
+dados em JSON local. Detalhes e as alternativas descartadas na seção 5 da arquitetura.
 
-## O stack
+## Marcos
 
-```
-Echoforge (Tauri 2)
- ├─ Tela: React + TypeScript + Vite            → mostra NPCs, cenas, criador; manda os valores pro Rust
- │    └─ src/core (TS puro): catálogo dos parâmetros, vozes, criador por perguntas  (aproveitado do 1)
- └─ Rust (src-tauri)
-      ├─ motor de som: microfone ─► forja ─► nó "Echoforge" no PipeWire (aparece como microfone)
-      │     tom/timbre: signalsmith-stretch · ruído: nnnoiseless (RNNoise)
-      │     EQ, saturação, portão, bits, rádio, eco, sala, limitador: escritos à mão (portados do worklet/dsp.ts)
-      ├─ atalhos globais: portal GlobalShortcuts (ashpd) no Wayland
-      └─ campanhas e NPCs em arquivo (~/.local/share/echoforge)
-```
+Cada marco entrega algo que o Marcelo **usa**, e termina num checkpoint (⏸): eu mostro, ele testa, ele aprova.
+Cada sessão faz uma etapa e escreve a entrada no `docs/JORNAL.md`. O código vai numa branch até a versão 1.
 
-**Por que o som sai do navegador e vai pro Rust:** no Linux o Tauri usa o WebKitGTK, que não tem `setSinkId` (não
-escolhe a saída) e tem Web Audio e microfone fracos. No Rust o som roda direto no PipeWire, com atraso menor, sem
-parar com o app minimizado, e o próprio app **é** o microfone virtual: aparece como "Echoforge" no Discord quando
-abre e some quando fecha. Não precisa de `pactl`, cabo virtual nem driver.
+### M0 — Provas técnicas (riscos primeiro)
 
-**Por que Tauri e não Electron:** o Electron reaproveitaria o motor em Web Audio de hoje, mas pesa uns 150 MB e no
-Linux ainda precisaria do cabo virtual. Com o motor em Rust, o mesmo código vai pro Windows depois (o `cpal` fala
-WASAPI); lá só falta o driver do microfone virtual.
+Pequenos programas descartáveis pra responder as perguntas que podem mudar a arquitetura:
 
-**O que se aproveita do Echoforge 1:** `src/core/` (parâmetros, vozes, curvas), os presets, os testes do core e a
-lógica dos efeitos (vira Rust). **O que é refeito:** a tela inteira e o motor.
+1. O crate `signalsmith-stretch` expõe timbre (formantes)? Qual o atraso com bloco de 40, 60 e 80 ms, e como soa?
+2. Um nó PipeWire "Echoforge" criado pelo Rust aparece como microfone no Discord e no WhatsApp Web?
+3. O portal de atalhos globais funciona no GNOME/KDE do Marcelo, com apertar **e soltar**?
 
-**Fronteira:** a tela nunca mexe em áudio; manda `aplicar(valores)` e `trocar_voz(id)` pro Rust por comandos com
-nome. O catálogo `params.ts` continua a fonte da verdade; o Rust recebe valores já normalizados.
+⏸ **Pronto quando:** as três respostas estão no JORNAL, com números, e a arquitetura foi ajustada se precisou.
 
-## As funcionalidades da versão 1
+### M1 — Áudio pro WhatsApp
 
-| O quê | Como funciona |
-|---|---|
-| **NPCs por campanha** | Nome, emoji, anotação ("fala devagar, bêbado") e a voz. Agrupados por campanha. |
-| **Criador por perguntas** | Criatura, tamanho, idade, jeito (rouco, nasal, sussurrado…). Regras em `src/core` viram os ajustes. A mesa completa fica no modo avançado. |
-| **Modo cena** | Os NPCs da cena nas teclas 1–9, funcionando com o Discord em foco. |
-| **Voz normal** | Uma tecla volta pra voz do mestre narrando. |
-| **Segurar pra falar** | Segura, sai a voz; solta, volta à anterior. |
-| **Ambiente da cena** | "A cena é na caverna": todo NPC ganha o eco do lugar. |
-| **Me ouvir** | Grava 5 s e toca de volta. |
-| **Ruído de fundo** | RNNoise próprio, pra poder desligar o Krisp do Discord. |
-| **Bandeja** | Fica rodando discreto durante a sessão. |
-| **Pacotes de vozes** | Exportar/importar `.echoforge` ou link, sempre por `normalizePreset`. |
+O primeiro uso de verdade: gravar um áudio com voz de orc e mandar no WhatsApp.
 
-## As fases
+1. `forja-dsp` com a cadeia de tom/timbre, EQ, brasa, eco, sala, volume e limitador; testes com sinal sintético.
+2. `forja-cli render entrada.wav saida.ogg --voz orc`.
+3. Catálogo em `catalogo/params.json` gerando TS e Rust.
+4. Tela mínima no Tauri: escolher a voz, gravar, ouvir, trocar a voz e ouvir de novo sem regravar, salvar `.ogg`.
 
-Uma fase por vez, cada uma termina num **checkpoint (⏸)**. Cada sessão escreve a entrada no `docs/JORNAL.md`.
-O código vai numa branch até a versão 1 estar pronta; o site atual continua no ar.
+⏸ **Pronto quando:** o Marcelo grava, escolhe entre as 12 vozes e manda o `.ogg` no WhatsApp, e ele toca como
+mensagem de voz.
 
-### Fase 0 — Provar que dá
+### M2 — Ao vivo
 
-Feito aqui na nuvem (Linux com PipeWire de teste) e conferido no PC do Marcelo.
+1. Os efeitos que faltam (portão, robô, multidão, bits, rádio, abafar).
+2. Nó "Echoforge" no PipeWire, thread de áudio sem trava, medidores, contador de falhas.
+3. Trocar de voz falando, sem clique.
+4. Teste de integração no CI com PipeWire de teste (tom e atraso).
 
-1. Esqueleto Tauri 2 + React que abre.
-2. Rust: microfone → signalsmith-stretch (tom e timbre) → nó "Echoforge" no PipeWire.
-3. Medir o atraso (meta: menos de 80 ms) e ver se o `signalsmith-stretch` do crates.io expõe o timbre (formantes);
-   se não, a gente amplia a ligação com o C++.
-4. Atalho global pelo portal com o Discord em foco, apertar **e soltar**.
+⏸ **Pronto quando:** o Marcelo fala no Discord como orc, troca pra fada no meio da frase, e o atraso medido está
+dentro da meta (≤ 60 ms; aceitável até 80).
 
-⏸ **Checkpoint:** o Marcelo fala no Discord como orc pelo app, e vê os números do atraso.
+### M3 — Os NPCs
 
-### Fase 1 — Motor completo
+1. Campanhas, NPCs e cenas salvos em arquivo (com cópia de segurança).
+2. Criador por perguntas (regras em `src/core`, testadas).
+3. A tela nova: os NPCs da campanha, o modo cena, a voz normal; modo avançado com a mesa completa.
 
-1. Portar os efeitos que faltam (EQ, saturação, portão, robô, multidão, bits, rádio, abafar, eco, salas, limitador).
-2. Teste que compara o Rust com o `dsp.ts` (mesma curva, mesmo resultado) e teste de tom com sinal sintético.
-3. As 12 vozes de hoje soando no Rust.
+⏸ **Pronto quando:** o Marcelo cria a campanha dele, três NPCs pelo criador e uma cena, sem eu explicar nada.
 
-⏸ **Checkpoint:** o Marcelo ouve as 12 vozes e diz quais ficaram ruins.
+### M4 — Na mesa
 
-### Fase 2 — A tela
+1. Atalhos globais 1–9, voz normal, segurar pra falar.
+2. Ambiente da cena, redução de ruído, ícone na bandeja.
+3. Uma sessão de verdade com a mesa dele; o que incomodar vira a lista da rodada seguinte.
 
-1. Tela inicial com os NPCs da campanha, modo cena, voz normal.
-2. Criador por perguntas.
-3. Modo avançado com a mesa (pega o catálogo sozinho).
+⏸ **Pronto quando:** passou uma sessão inteira sem atrapalhar.
 
-⏸ **Checkpoint:** o Marcelo cria um NPC e troca pra ele sem eu explicar nada.
+### M5 — Empacotar e compartilhar
 
-### Fase 3 — Na mesa de verdade
+1. RPM pro Fedora e AppImage, pelo GitHub Actions.
+2. Exportar/importar pacotes de vozes; umas 20 vozes prontas.
 
-1. Segurar pra falar, ambiente da cena, bandeja, me ouvir, RNNoise.
-2. Uma sessão de verdade com a mesa dele. O que incomodar vira a lista da próxima rodada.
+⏸ **Pronto quando:** o Marcelo instala pelo RPM num Fedora limpo e funciona.
 
-⏸ **Checkpoint:** passou uma sessão inteira sem atrapalhar.
+### Depois
 
-### Fase 4 — Empacotar pro Linux
-
-1. RPM pro Fedora (e AppImage), pelo GitHub Actions.
-2. Pacotes de vozes (exportar/importar) e umas 20 vozes prontas.
-
-### Depois (quando a versão do Marcelo estiver redonda)
-
-Windows (o mesmo motor pelo `cpal` + driver do microfone virtual; ver a pesquisa de 15/12: Virtual-Audio-Driver
+Windows (mesmo motor pelo `cpal`, mais o driver do microfone virtual: ver a pesquisa de 15/12, Virtual-Audio-Driver
 assinado pela SignPath Foundation, ou a licença do VB-CABLE), instalador assinado, site de download, outros mestres,
 Foundry VTT, voz por jogador, Stream Deck, ponte com a Natty, MCP de volta.
 
-## Riscos
+## Como cada etapa é feita
 
-| Risco | O que fazemos |
-|---|---|
-| `signalsmith-stretch` do crates.io sem timbre ou com atraso alto | Fase 0 descobre; ampliamos a ligação com o C++ (é pequeno). |
-| GNOME sem o portal de atalhos globais | Conferir a versão do GNOME/KDE no Fedora dele na Fase 0; plano B: ler o teclado direto (evdev), o que pede uma permissão de grupo uma vez. |
-| Portar os efeitos muda o som das vozes | Teste comparando com o `dsp.ts` e o ouvido do Marcelo na Fase 1. |
+- **Medir antes e depois** (atraso, CPU, testes) e uma mudança por vez.
+- Antes de enviar: `cargo test`, `npm test`, `npm run typecheck`; em mudança de som, os testes de ouro.
+- Erro sempre com código e mensagem em português; nada de erro engolido.
+- Mudou o desenho? Atualiza a [ARQUITETURA.md](ARQUITETURA.md) (e a tabela de decisões) no mesmo commit.
